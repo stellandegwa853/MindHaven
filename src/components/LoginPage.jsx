@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { useAuth, API_BASE } from "../context/AuthContext";
 
 function LoginPage() {
   const navigate  = useNavigate();
@@ -8,7 +8,6 @@ function LoginPage() {
 
   const [email, setEmail]       = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole]         = useState("student");
   const [error, setError]       = useState("");
   const [loading, setLoading]   = useState(false);
 
@@ -21,29 +20,26 @@ function LoginPage() {
     setLoading(true);
 
     try {
-      // Try real API first
-      const res = await fetch("http://localhost:5000/api/auth/login", {
+      const res = await fetch(`${API_BASE}/api/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
+      const data = await res.json().catch(() => ({}));
 
-      if (res.ok) {
-        const data = await res.json();
-        login(data.user, data.token);
-        redirectByRole(data.user.role);
+      if (!res.ok) {
+        // Show the server's message (e.g. "Invalid credentials", "Awaiting admin approval")
+        setError(data.error || "Login failed. Please try again.");
         return;
       }
-    } catch (err) {
-      // Backend not running — use demo mode
-      console.warn("Backend unavailable, using demo mode");
-    }
 
-    // Demo mode fallback (for presentation without backend)
-    const demoUser = { user_id: 1, full_name: "Demo User", email, role };
-    login(demoUser, "demo-token");
-    redirectByRole(role);
-    setLoading(false);
+      login(data.user, data.token);
+      redirectByRole(data.user.role);
+    } catch (err) {
+      setError("Can't reach the server right now. Please try again in a moment.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const redirectByRole = (r) => {
@@ -83,17 +79,6 @@ function LoginPage() {
           onChange={(e) => setPassword(e.target.value)}
           onKeyDown={handleKeyDown}
         />
-
-        <label style={styles.label}>Login As</label>
-        <select
-          style={styles.input}
-          value={role}
-          onChange={(e) => setRole(e.target.value)}
-        >
-          <option value="student">Student</option>
-          <option value="counsellor">Counsellor</option>
-          <option value="admin">Admin</option>
-        </select>
 
         <button
           style={loading ? styles.buttonDisabled : styles.button}
