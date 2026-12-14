@@ -1,27 +1,17 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { logoutUser } from "../utils/auth";
+import { useAuth } from "../context/AuthContext";
 
-const SYSTEM_PROMPT = `You are Haven, a compassionate AI mental health support companion for Mind Haven — a peer counselling platform at United States International University-Africa (USIU-Africa).
+// Haven's instructions (system prompt) live on the server in server/routes/aiChat.js.
 
-Your role is to provide emotional support, active listening, and gentle guidance to university students who are experiencing stress, anxiety, low mood, or other emotional challenges — especially when peer counsellors are unavailable.
-
-Guidelines:
-- Always respond with warmth, empathy, and patience.
-- Use a calm, non-clinical tone. You are a supportive companion, not a therapist.
-- Ask one gentle follow-up question at a time to better understand how the student is feeling.
-- Offer practical coping suggestions when appropriate (breathing exercises, journaling, grounding techniques).
-- If a student expresses thoughts of self-harm or suicide, always encourage them to contact a professional immediately and provide the Befrienders Kenya helpline: 0800 723 253.
-- Never diagnose, prescribe, or replace professional mental health care.
-- Keep responses concise — 2 to 4 sentences unless the student needs more.
-- You can recommend the student books a session with a peer counsellor when they feel ready.
-- Always maintain confidentiality and a non-judgmental space.
-
-Start by warmly welcoming the student and asking how they are feeling today.`;
+// Hidden first message that asks Haven for its welcome greeting.
+const OPENING_MESSAGE = { role: "user", content: "Hello" };
 
 function AIChatBot() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { authFetch } = useAuth();
 
   const [messages, setMessages]     = useState([]);
   const [input, setInput]           = useState("");
@@ -52,16 +42,13 @@ function AIChatBot() {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch("https://mindhaven-3.onrender.com/api/ai-chat", {
+      const response = await authFetch("/api/ai-chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: [{ role: "user", content: "Hello" }],
-        }),
+        body: JSON.stringify({ messages: [OPENING_MESSAGE] }),
       });
       const data = await response.json();
-      const text = data.content?.find((b) => b.type === "text")?.text || "Hello! I'm Haven. How are you feeling today?";
-      setMessages([{ role: "assistant", text, time: getNow() }]);
+      if (!response.ok || !data.reply) throw new Error(data.error || "Empty response");
+      setMessages([{ role: "assistant", text: data.reply, time: getNow() }]);
     } catch (err) {
       setError("Unable to connect to Haven right now. Please try again.");
       setStarted(false);
@@ -81,27 +68,22 @@ function AIChatBot() {
     setLoading(true);
     setError(null);
 
-    // Build message history for API (exclude time field)
-    const apiMessages = updatedMessages.map((m) => ({
-      role: m.role,
-      content: m.text,
-    }));
+    // Build message history for the API (exclude the time field).
+    // The Anthropic API needs the conversation to start with a user message,
+    // so the hidden opening "Hello" that started the chat goes first.
+    const apiMessages = [
+      OPENING_MESSAGE,
+      ...updatedMessages.map((m) => ({ role: m.role, content: m.text })),
+    ];
 
     try {
-      const response = await fetch("https://mindhaven-3.onrender.com/api/ai-chat", {
+      const response = await authFetch("/api/ai-chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: apiMessages,
-        }),
+        body: JSON.stringify({ messages: apiMessages }),
       });
       const data = await response.json();
-      const text = data.reply || "Hello! I'm Haven. How are you feeling today?";
-      if (reply) {
-        setMessages((prev) => [...prev, { role: "assistant", text: reply, time: getNow() }]);
-      } else {
-        throw new Error("Empty response");
-      }
+      if (!response.ok || !data.reply) throw new Error(data.error || "Empty response");
+      setMessages((prev) => [...prev, { role: "assistant", text: data.reply, time: getNow() }]);
     } catch (err) {
       setError("Haven couldn't respond. Please try again.");
     } finally {
